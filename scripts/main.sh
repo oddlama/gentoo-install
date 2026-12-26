@@ -213,6 +213,18 @@ function get_cmdline() {
 	echo -n "${cmdline[*]}"
 }
 
+function configure_kernel_cmdline() {
+	# sys-kernel/installkernel refuses to install a kernel from inside a chroot
+	# as long as no kernel command line is configured, because dracut would
+	# then fall back to the /proc/cmdline of the live system. Provide the same
+	# command line that is later passed to the kernel by the bootloader entry.
+	einfo "Configuring kernel command line"
+	mkdir_or_die 0755 "/etc/cmdline.d"
+	touch_or_die 0644 "/etc/cmdline.d/gentoo-install.conf"
+	printf '%s\n' "$(get_cmdline)" > /etc/cmdline.d/gentoo-install.conf \
+		|| die "Could not write /etc/cmdline.d/gentoo-install.conf"
+}
+
 function install_kernel_efi() {
 	try emerge --verbose sys-boot/efibootmgr
 
@@ -443,6 +455,10 @@ EOF
 
 	# Install authorized_keys before dracut, which might need them for remote unlocking.
 	install_authorized_keys
+
+	# Configure the kernel command line before the kernel is installed,
+	# otherwise installkernel aborts when it detects the chroot.
+	configure_kernel_cmdline
 
 	einfo "Enabling dracut USE flag on sys-kernel/installkernel"
 	echo "sys-kernel/installkernel dracut" > /etc/portage/package.use/installkernel \
