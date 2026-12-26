@@ -96,6 +96,13 @@ These will simply be passed to a final `emerge` call before the script is done,
 where autounmasking will also be done automatically. It is recommended to keep
 this to a minimum, because of the quite "interactive" nature of gentoo package management ;)
 
+### (Optional) Static IP address on OpenRC
+
+OpenRC based systems use dhcpcd to manage the network, which requests an address via DHCP
+on all interfaces by default. If you disable `OPENRC_NETWORK_DHCP`, the script will instead add
+a static configuration for one interface to `/etc/dhcpcd.conf`, consisting of the address,
+gateway and DNS servers you provide. The interface has to be given by its exact name (e.g. `enp1s0`).
+
 ## Updating the kernel
 
 By default, the installed system uses gentoo's binary kernel distribution (`sys-kernel/gentoo-kernel-bin`)

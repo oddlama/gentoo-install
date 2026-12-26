@@ -370,6 +370,47 @@ function generate_fstab() {
 	fi
 }
 
+# Prints the dhcpcd.conf block for the static network configuration
+function generate_dhcpcd_static_config() {
+	echo
+	echo "# Static network configuration (added by gentoo-install)"
+	echo "interface $OPENRC_NETWORK_INTERFACE_NAME"
+
+	local address
+	for address in "${OPENRC_NETWORK_ADDRESSES[@]}"; do
+		if [[ $address == *:* ]]; then
+			echo "static ip6_address=$address"
+		else
+			echo "static ip_address=$address"
+		fi
+	done
+
+	[[ -n "${OPENRC_NETWORK_GATEWAY:-}" ]] \
+		&& echo "static routers=$OPENRC_NETWORK_GATEWAY"
+
+	local dns=(${OPENRC_NETWORK_DNS[@]+"${OPENRC_NETWORK_DNS[@]}"})
+	[[ ${#dns[@]} -gt 0 ]] \
+		&& echo "static domain_name_servers=${dns[*]}"
+
+	return 0
+}
+
+# $1: path to dhcpcd.conf
+function configure_dhcpcd_static_network() {
+	local dhcpcd_conf="$1"
+
+	if grep -q "^# Static network configuration (added by gentoo-install)" "$dhcpcd_conf" 2>/dev/null; then
+		einfo "Static network configuration already present in $dhcpcd_conf"
+		return 0
+	fi
+
+	# dhcpcd assigns these addresses instead of requesting a lease on the given
+	# interface. All other interfaces are still configured via dhcp.
+	einfo "Configuring static network addresses for $OPENRC_NETWORK_INTERFACE_NAME"
+	generate_dhcpcd_static_config >> "$dhcpcd_conf" \
+		|| die "Could not write static network configuration to '$dhcpcd_conf'"
+}
+
 function main_install_gentoo_in_chroot() {
 	[[ $# == 0 ]] || die "Too many arguments"
 
@@ -534,6 +575,10 @@ EOF
 		# Install and enable dhcpcd
 		einfo "Installing dhcpcd"
 		try emerge --verbose net-misc/dhcpcd
+
+		if [[ "${OPENRC_NETWORK_DHCP:-true}" != "true" ]]; then
+			configure_dhcpcd_static_network /etc/dhcpcd.conf
+		fi
 
 		enable_service dhcpcd
 	fi

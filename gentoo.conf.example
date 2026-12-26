@@ -221,8 +221,8 @@ LOCALE="C.UTF-8"
 # Network configuration
 
 # The following network configuration only applies to systemd
-# configurations and will otherwise be ignored. All OpenRC based
-# configurations always just starts dhcpcd.
+# configurations and will otherwise be ignored. The settings
+# for OpenRC based configurations can be found further below.
 
 # Enable systemd-networkd to configure internet
 SYSTEMD_NETWORKD=true
@@ -237,6 +237,25 @@ SYSTEMD_NETWORKD_GATEWAY="192.168.1.1"
 # Enable sshd in initramfs to allow unlocking encrypted devices / enter emergency shell if needed.
 # Requires systemd. Visit https://github.com/gsauthof/dracut-sshd for more information.
 SYSTEMD_INITRAMFS_SSHD=false
+
+# The following network configuration only applies to OpenRC based
+# configurations and will otherwise be ignored. These always use dhcpcd
+# to manage the network.
+
+# Whether to use DHCP. This is what dhcpcd does on all interfaces by default.
+OPENRC_NETWORK_DHCP=true
+# If DHCP is disabled, the interface to assign the static addresses to. This must
+# be the exact name the interface will have on the new system (wildcards are
+# not supported), which is usually the name `ip link` shows in the live system.
+# All other interfaces will still be configured via DHCP.
+OPENRC_NETWORK_INTERFACE_NAME="enp1s0"
+# If DHCP is disabled, assign the given addresses including CIDR mask.
+# You may specify at most one IPv4 and one IPv6 address.
+OPENRC_NETWORK_ADDRESSES=("192.168.1.100/24")
+# If DHCP is disabled, use the given IPv4 gateway. Leave empty if the network has no gateway.
+OPENRC_NETWORK_GATEWAY="192.168.1.1"
+# If DHCP is disabled, use the given DNS servers
+OPENRC_NETWORK_DNS=("192.168.1.1")
 
 
 ################################################
