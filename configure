@@ -441,6 +441,9 @@ function load_default_config() {
 	ENABLE_BINPKG=false
 	KERNEL_TYPE=bin
 	ROOT_SSH_AUTHORIZED_KEYS=""
+	USER_NAME=""
+	USER_GROUPS=("users" "wheel" "audio" "video")
+	ENABLE_DOAS=true
 
 	# All settings are unsaved.
 	UNSAVED_CHANGES=true
@@ -901,6 +904,9 @@ MENU_ITEMS=(
 	"ENABLE_BINPKG"
 	"KERNEL_TYPE"
 	"ROOT_SSH_AUTHORIZED_KEYS"
+	"USER_NAME"
+	"USER_GROUPS"
+	"ENABLE_DOAS"
 	"ADDITIONAL_PACKAGES"
 )
 
@@ -1605,6 +1611,44 @@ EOF
 	UNSAVED_CHANGES=true
 }
 
+function USER_NAME_tag()   { echo "Regular user"; }
+function USER_NAME_label() { [[ -n $USER_NAME ]] && echo "($USER_NAME)" || echo "(none)"; }
+function USER_NAME_show()  { return 0; }
+function USER_NAME_help()  { echo "The name of a regular (non-root) user to create on the new system. Leave this empty if you don't want to create a user. You will be asked to assign a password for the user at the end of the installation. Be aware that the provided sshd configuration only allows root to login."; }
+function USER_NAME_menu()  {
+	dialog \
+		--title "Regular user" \
+		--inputbox "Enter the name of the regular user to create. Leave empty to create no user." \
+		"${INPUTBOX_SIZE[@]}" "$USER_NAME" \
+		|| return 0
+	USER_NAME="$dialog_out"
+	UNSAVED_CHANGES=true
+}
+
+function USER_GROUPS_tag()   { echo " ├ Groups"; }
+function USER_GROUPS_label() { echo " ├ ($(ellipsis 20 "${USER_GROUPS[*]}"))"; }
+function USER_GROUPS_show()  { [[ -n $USER_NAME ]]; }
+function USER_GROUPS_help()  { echo "A space-separated list of groups the regular user should be a member of, in addition to a group of its own. Only members of the wheel group are able to become root."; }
+function USER_GROUPS_menu()  {
+	dialog \
+		--title "Groups of the regular user" \
+		--inputbox "A space-separated list of additional groups for the regular user. Keep the wheel group if the user should be able to become root." \
+		"${INPUTBOX_SIZE[@]}" "${USER_GROUPS[*]}" \
+		|| return 0
+	# shellcheck disable=SC2206
+	USER_GROUPS=($dialog_out)
+	UNSAVED_CHANGES=true
+}
+
+function ENABLE_DOAS_tag()   { echo " └ Enable doas"; }
+function ENABLE_DOAS_label() { on_off_label "$ENABLE_DOAS" " └ "; }
+function ENABLE_DOAS_show()  { [[ -n $USER_NAME ]]; }
+function ENABLE_DOAS_help()  { echo "Install app-admin/doas and allow all members of the wheel group to execute commands as root. They will be asked for their own password instead of the root password."; }
+function ENABLE_DOAS_menu()  {
+	on_off_toggle "ENABLE_DOAS"
+	UNSAVED_CHANGES=true
+}
+
 function ADDITIONAL_PACKAGES_tag()   { echo "Additional packages"; }
 function ADDITIONAL_PACKAGES_label() { echo "${#ADDITIONAL_PACKAGES[@]} packages"; }
 function ADDITIONAL_PACKAGES_show()  { return 0; }
@@ -1686,6 +1730,9 @@ ENABLE_SSHD=${ENABLE_SSHD@Q}
 ENABLE_BINPKG=${ENABLE_BINPKG@Q}
 KERNEL_TYPE=${KERNEL_TYPE@Q}
 ROOT_SSH_AUTHORIZED_KEYS=${ROOT_SSH_AUTHORIZED_KEYS@Q}
+USER_NAME=${USER_NAME@Q}
+USER_GROUPS=(${USER_GROUPS[@]@Q})
+ENABLE_DOAS=${ENABLE_DOAS@Q}
 
 
 ################################################

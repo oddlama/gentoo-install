@@ -137,6 +137,44 @@ function install_authorized_keys() {
 	fi
 }
 
+function install_doas() {
+	einfo "Installing doas"
+	try emerge --verbose app-admin/doas
+
+	# doas refuses to work if its config is not owned by root or writable by anyone else
+	einfo "Allowing members of the wheel group to use doas"
+	install -m0400 -o root -g root "$GENTOO_INSTALL_REPO_DIR/contrib/doas.conf" /etc/doas.conf \
+		|| die "Could not install /etc/doas.conf"
+}
+
+function create_regular_user() {
+	local name="${USER_NAME:-}"
+	[[ -n $name ]] \
+		|| return 0
+
+	# Use the default groups if the config doesn't define any (not even an empty list)
+	local groups=("users" "wheel" "audio" "video")
+	declare -p USER_GROUPS &>/dev/null \
+		&& groups=(${USER_GROUPS[@]+"${USER_GROUPS[@]}"})
+
+	if id -u "$name" &>/dev/null; then
+		einfo "User '$name' already exists"
+	else
+		einfo "Creating user '$name'"
+		local useradd_args=(--create-home --shell /bin/bash)
+		if [[ ${#groups[@]} -gt 0 ]]; then
+			local groups_csv
+			groups_csv="$(IFS=","; echo "${groups[*]}")"
+			useradd_args+=(--groups "$groups_csv")
+		fi
+		try useradd "${useradd_args[@]}" "$name"
+	fi
+
+	if [[ "${ENABLE_DOAS:-true}" == "true" ]]; then
+		install_doas
+	fi
+}
+
 function generate_initramfs() {
 	local output="$1"
 
@@ -549,12 +587,24 @@ EOF
 		try emerge --verbose --autounmask-continue=y -- "${ADDITIONAL_PACKAGES[@]}"
 	fi
 
+	# Create a regular user, if configured
+	create_regular_user
+
 	if ask "Do you want to assign a root password now?"; then
 		try passwd root
 		einfo "Root password assigned"
 	else
 		try passwd -d root
 		ewarn "Root password cleared, set one as soon as possible!"
+	fi
+
+	if [[ -n "${USER_NAME:-}" ]]; then
+		if ask "Do you want to assign a password for $USER_NAME now?"; then
+			try passwd "$USER_NAME"
+			einfo "Password for $USER_NAME assigned"
+		else
+			ewarn "No password assigned, $USER_NAME cannot log in until root assigns one with 'passwd $USER_NAME'!"
+		fi
 	fi
 
 	# If configured, change to gentoo testing at the last moment.

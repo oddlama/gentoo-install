@@ -311,6 +311,21 @@ KERNEL_TYPE=bin
 # so you may specify one key per line (include the newlines in the variable).
 ROOT_SSH_AUTHORIZED_KEYS=""
 
+# The name of a regular (non-root) user to create, or an empty string
+# to create no user. You will be asked to assign a password for this user
+# at the end of the installation, right after the root password.
+# Be aware that the sshd config from above only allows root to login.
+USER_NAME=""
+
+# The groups that the regular user will be a member of, in addition to a
+# group of its own. Only members of the wheel group are able to become root.
+USER_GROUPS=("users" "wheel" "audio" "video")
+
+# Install app-admin/doas and allow all members of the wheel group to execute
+# commands as root (they will be asked for their own password).
+# This is only done if a regular user is created.
+ENABLE_DOAS=true
+
 
 ################################################
 # Prove that you have read the config
