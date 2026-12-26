@@ -73,9 +73,12 @@ function get_timezone() {
 		fi
 	else
 		# compare files by contents
-		find /usr/share/zoneinfo -type f -exec cmp -s {} /etc/localtime \; -print \
+		local timezone
+		timezone="$(find /usr/share/zoneinfo -type f -exec cmp -s {} /etc/localtime \; -print \
 			| sed -e 's,.*/zoneinfo/,,' \
-			| head -1
+			| head -1)"
+		# /etc/localtime is missing or doesn't match any known timezone
+		echo "${timezone:-Europe/London}"
 	fi
 }
 
