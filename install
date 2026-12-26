@@ -81,7 +81,9 @@ while [[ $# -gt 0 ]]; do
 			ACTION="chroot"
 			CHROOT_DIR="$2"
 			[[ -e "$CHROOT_DIR" ]] || die "Chroot directory not found: '$CHROOT_DIR'"
-			shift
+			# All remaining arguments are the command to execute in the chroot
+			shift 2
+			break
 			;;
 		"-i"|"--install")
 			[[ -z $ACTION ]] || die "Multiple actions given"
