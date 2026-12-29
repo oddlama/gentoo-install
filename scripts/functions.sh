@@ -199,7 +199,7 @@ function disk_create_gpt() {
 	local device_desc=""
 	if [[ -v arguments[id] ]]; then
 		device="$(resolve_device_by_id "${arguments[id]}")"
-		device_desc="$device ($id)"
+		device_desc="$device (${arguments[id]})"
 	else
 		device="${arguments[device]}"
 		device_desc="$device"
@@ -336,7 +336,7 @@ function disk_create_luks() {
 	local device_desc=""
 	if [[ -v arguments[id] ]]; then
 		device="$(resolve_device_by_id "${arguments[id]}")"
-		device_desc="$device ($id)"
+		device_desc="$device (${arguments[id]})"
 	else
 		device="${arguments[device]}"
 		device_desc="$device"
@@ -359,7 +359,7 @@ function disk_create_luks() {
 		|| die "Could not create luks on $device_desc"
 	mkdir -p "$LUKS_HEADER_BACKUP_DIR" \
 		|| die "Could not create luks header backup dir '$LUKS_HEADER_BACKUP_DIR'"
-	local header_file="$LUKS_HEADER_BACKUP_DIR/luks-header-$id-${uuid,,}.img"
+	local header_file="$LUKS_HEADER_BACKUP_DIR/luks-header-$new_id-${uuid,,}.img"
 	[[ ! -e $header_file ]] \
 		|| rm "$header_file" \
 		|| die "Could not remove old luks header backup file '$header_file'"
