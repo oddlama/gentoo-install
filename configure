@@ -403,6 +403,17 @@ function load_config() {
 	UNSAVED_CHANGES=false
 }
 
+function get_default_network_interface() {
+	# The interface which currently has the default route is the best guess for
+	# the interface to configure, as it usually has the same name on the new system.
+	local interface=""
+	if type ip &>/dev/null; then
+		interface="$(ip -o route show default 2>/dev/null | grep -o 'dev [^ ]*' | head -1)"
+		interface="${interface#dev }"
+	fi
+	echo "${interface:-eth0}"
+}
+
 function load_default_config() {
 	HOSTNAME="gentoo"
 	TIMEZONE="$(get_timezone)"
@@ -417,6 +428,12 @@ function load_default_config() {
 	SYSTEMD_NETWORKD_ADDRESSES=("192.168.1.100/32" "fd00::1/64")
 	SYSTEMD_NETWORKD_GATEWAY="192.168.1.1"
 	SYSTEMD_INITRAMFS_SSHD=false
+
+	OPENRC_NETWORK_DHCP=true
+	OPENRC_NETWORK_INTERFACE_NAME="$(get_default_network_interface)"
+	OPENRC_NETWORK_ADDRESSES=("192.168.1.100/24")
+	OPENRC_NETWORK_GATEWAY="192.168.1.1"
+	OPENRC_NETWORK_DNS=("192.168.1.1")
 
 	function disk_configuration() {
 		#create_zfs_centric_layout swap=8GiB type="$DEFAULT_BOOT_TYPE" encrypt=true compress=zstd pool_type=standard /dev/sdX
@@ -885,6 +902,11 @@ MENU_ITEMS=(
 	"SYSTEMD_NETWORKD_DHCP"
 	"SYSTEMD_NETWORKD_ADDRESSES"
 	"SYSTEMD_NETWORKD_GATEWAY"
+	"OPENRC_NETWORK_DHCP"
+	"OPENRC_NETWORK_INTERFACE_NAME"
+	"OPENRC_NETWORK_ADDRESSES"
+	"OPENRC_NETWORK_GATEWAY"
+	"OPENRC_NETWORK_DNS"
 	"--------"
 	"STAGE3_VARIANT"
 	"PORTAGE_SYNC_TYPE"
@@ -1393,6 +1415,73 @@ function SYSTEMD_NETWORKD_GATEWAY_menu()  {
 	UNSAVED_CHANGES=true
 }
 
+function OPENRC_NETWORK_DHCP_tag()   { echo "Static IP address"; }
+function OPENRC_NETWORK_DHCP_label() { on_off_label_inverted "$OPENRC_NETWORK_DHCP"; }
+function OPENRC_NETWORK_DHCP_show()  { [[ $STAGE3_VARIANT != *systemd* ]]; }
+function OPENRC_NETWORK_DHCP_help()  { echo "OpenRC based systems use dhcpcd to manage the network, which by default requests an address via DHCP on all interfaces. Enable this to assign a static address to one interface instead."; }
+function OPENRC_NETWORK_DHCP_menu()  {
+	on_off_toggle "OPENRC_NETWORK_DHCP"
+	UNSAVED_CHANGES=true
+}
+
+function OPENRC_NETWORK_INTERFACE_NAME_tag()   { echo " ├ Interface"; }
+function OPENRC_NETWORK_INTERFACE_NAME_label() { echo " ├ ($(ellipsis 20 "$OPENRC_NETWORK_INTERFACE_NAME"))"; }
+function OPENRC_NETWORK_INTERFACE_NAME_show()  { [[ $STAGE3_VARIANT != *systemd* ]] && is_off "$OPENRC_NETWORK_DHCP"; }
+function OPENRC_NETWORK_INTERFACE_NAME_help()  { echo "The network interface to assign the static address to. This must be the exact name the interface will have on the new system (wildcards are not supported), which is usually the name shown by 'ip link' on this system. All other interfaces will still be configured via DHCP."; }
+function OPENRC_NETWORK_INTERFACE_NAME_menu()  {
+	dialog \
+		--title "Network Interface" \
+		--inputbox "Enter the exact name of the network interface which should be configured (e.g. enp1s0)." \
+		"${INPUTBOX_SIZE[@]}" "$OPENRC_NETWORK_INTERFACE_NAME" \
+		|| return 0
+	OPENRC_NETWORK_INTERFACE_NAME="$dialog_out"
+	UNSAVED_CHANGES=true
+}
+
+function OPENRC_NETWORK_ADDRESSES_tag()   { echo " ├ Addresses"; }
+function OPENRC_NETWORK_ADDRESSES_label() { echo " ├ ($(ellipsis 20 "${OPENRC_NETWORK_ADDRESSES[*]}"))"; }
+function OPENRC_NETWORK_ADDRESSES_show()  { [[ $STAGE3_VARIANT != *systemd* ]] && is_off "$OPENRC_NETWORK_DHCP"; }
+function OPENRC_NETWORK_ADDRESSES_help()  { echo "The address with CIDR mask to assign to the network interface. You may enter one IPv4 and one IPv6 address, separated by a space."; }
+function OPENRC_NETWORK_ADDRESSES_menu()  {
+	dialog \
+		--title "Network Addresses" \
+		--inputbox "The address with CIDR mask to assign to the network interface (e.g. 192.168.1.100/24). You may enter one IPv4 and one IPv6 address, separated by a space." \
+		"${INPUTBOX_SIZE[@]}" "${OPENRC_NETWORK_ADDRESSES[*]}" \
+		|| return 0
+	# shellcheck disable=SC2206
+	OPENRC_NETWORK_ADDRESSES=($dialog_out)
+	UNSAVED_CHANGES=true
+}
+
+function OPENRC_NETWORK_GATEWAY_tag()   { echo " ├ Gateway"; }
+function OPENRC_NETWORK_GATEWAY_label() { echo " ├ ($(ellipsis 20 "$OPENRC_NETWORK_GATEWAY"))"; }
+function OPENRC_NETWORK_GATEWAY_show()  { [[ $STAGE3_VARIANT != *systemd* ]] && is_off "$OPENRC_NETWORK_DHCP"; }
+function OPENRC_NETWORK_GATEWAY_help()  { echo "The IPv4 gateway address for the network. May be left empty if the network has no gateway."; }
+function OPENRC_NETWORK_GATEWAY_menu()  {
+	dialog \
+		--title "Network Gateway" \
+		--inputbox "The IPv4 gateway address for the network. Leave empty if the network has no gateway." \
+		"${INPUTBOX_SIZE[@]}" "$OPENRC_NETWORK_GATEWAY" \
+		|| return 0
+	OPENRC_NETWORK_GATEWAY="$dialog_out"
+	UNSAVED_CHANGES=true
+}
+
+function OPENRC_NETWORK_DNS_tag()   { echo " └ DNS servers"; }
+function OPENRC_NETWORK_DNS_label() { echo " └ ($(ellipsis 20 "${OPENRC_NETWORK_DNS[*]}"))"; }
+function OPENRC_NETWORK_DNS_show()  { [[ $STAGE3_VARIANT != *systemd* ]] && is_off "$OPENRC_NETWORK_DHCP"; }
+function OPENRC_NETWORK_DNS_help()  { echo "A space-separated list of DNS server addresses to use."; }
+function OPENRC_NETWORK_DNS_menu()  {
+	dialog \
+		--title "DNS servers" \
+		--inputbox "A space-separated list of DNS server addresses to use." \
+		"${INPUTBOX_SIZE[@]}" "${OPENRC_NETWORK_DNS[*]}" \
+		|| return 0
+	# shellcheck disable=SC2206
+	OPENRC_NETWORK_DNS=($dialog_out)
+	UNSAVED_CHANGES=true
+}
+
 function STAGE3_VARIANT_tag()   { echo "Stage3 variant & Init system"; }
 function STAGE3_VARIANT_label() { echo "($STAGE3_VARIANT)"; }
 function STAGE3_VARIANT_show()  { return 0; }
@@ -1657,6 +1746,12 @@ SYSTEMD_NETWORKD_DHCP=${SYSTEMD_NETWORKD_DHCP@Q}
 SYSTEMD_NETWORKD_ADDRESSES=${SYSTEMD_NETWORKD_ADDRESSES@Q}
 SYSTEMD_NETWORKD_GATEWAY=${SYSTEMD_NETWORKD_GATEWAY@Q}
 SYSTEMD_INITRAMFS_SSHD=${SYSTEMD_INITRAMFS_SSHD@Q}
+
+OPENRC_NETWORK_DHCP=${OPENRC_NETWORK_DHCP@Q}
+OPENRC_NETWORK_INTERFACE_NAME=${OPENRC_NETWORK_INTERFACE_NAME@Q}
+OPENRC_NETWORK_ADDRESSES=(${OPENRC_NETWORK_ADDRESSES[@]@Q})
+OPENRC_NETWORK_GATEWAY=${OPENRC_NETWORK_GATEWAY@Q}
+OPENRC_NETWORK_DNS=(${OPENRC_NETWORK_DNS[@]@Q})
 
 
 ################################################

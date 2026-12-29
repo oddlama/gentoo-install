@@ -23,6 +23,59 @@ function sync_time() {
 		|| die "Could not save time to hardware clock"
 }
 
+# Checks the static network configuration for OpenRC. It will be
+# written to dhcpcd.conf, where it cannot be validated anymore.
+function check_openrc_network_config() {
+	local ipv4_regex='^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$'
+	local ipv6_regex='^[0-9a-fA-F:]*:[0-9a-fA-F:]*:[0-9a-fA-F:.]*$'
+
+	# dhcpcd only applies the configuration to an interface with exactly this name
+	local interface_regex='^[a-zA-Z0-9_.-]{1,15}$'
+	[[ "${OPENRC_NETWORK_INTERFACE_NAME:-}" =~ $interface_regex ]] \
+		|| die "OPENRC_NETWORK_INTERFACE_NAME must be the exact name of a network interface (e.g. enp1s0), wildcards are not supported"
+
+	# dhcpcd supports only a single static address per address family
+	local count_ipv4=0
+	local count_ipv6=0
+	local address
+	local prefix
+	for address in ${OPENRC_NETWORK_ADDRESSES[@]+"${OPENRC_NETWORK_ADDRESSES[@]}"}; do
+		prefix="${address##*/}"
+		[[ $address == */* && $prefix =~ ^[0-9]{1,3}$ ]] \
+			|| die "'$address' in OPENRC_NETWORK_ADDRESSES must include a CIDR mask (e.g. 192.168.1.100/24)"
+
+		if [[ ${address%/*} =~ $ipv4_regex ]]; then
+			[[ $((10#$prefix)) -le 32 ]] \
+				|| die "'$address' in OPENRC_NETWORK_ADDRESSES has an invalid CIDR mask"
+			count_ipv4=$((count_ipv4 + 1))
+		elif [[ ${address%/*} =~ $ipv6_regex ]]; then
+			[[ $((10#$prefix)) -le 128 ]] \
+				|| die "'$address' in OPENRC_NETWORK_ADDRESSES has an invalid CIDR mask"
+			count_ipv6=$((count_ipv6 + 1))
+		else
+			die "'$address' in OPENRC_NETWORK_ADDRESSES is not a valid address"
+		fi
+	done
+
+	[[ $((count_ipv4 + count_ipv6)) -gt 0 ]] \
+		|| die "OPENRC_NETWORK_ADDRESSES must contain an address if OPENRC_NETWORK_DHCP is disabled"
+	[[ $count_ipv4 -le 1 && $count_ipv6 -le 1 ]] \
+		|| die "OPENRC_NETWORK_ADDRESSES may contain at most one IPv4 and one IPv6 address"
+
+	if [[ -n "${OPENRC_NETWORK_GATEWAY:-}" ]]; then
+		[[ $OPENRC_NETWORK_GATEWAY =~ $ipv4_regex ]] \
+			|| die "OPENRC_NETWORK_GATEWAY must be an IPv4 address (without CIDR mask), or empty"
+		[[ $count_ipv4 -eq 1 ]] \
+			|| die "OPENRC_NETWORK_GATEWAY requires an IPv4 address in OPENRC_NETWORK_ADDRESSES"
+	fi
+
+	local dns
+	for dns in ${OPENRC_NETWORK_DNS[@]+"${OPENRC_NETWORK_DNS[@]}"}; do
+		[[ $dns =~ $ipv4_regex || $dns =~ $ipv6_regex ]] \
+			|| die "'$dns' in OPENRC_NETWORK_DNS is not a valid address"
+	done
+}
+
 function check_config() {
 	[[ $KEYMAP =~ ^[0-9A-Za-z-]*$ ]] \
 		|| die "KEYMAP contains invalid characters"
@@ -58,6 +111,11 @@ function check_config() {
 		IS_EFI=true
 	else
 		IS_EFI=false
+	fi
+
+	# The network configuration for OpenRC is only checked if it will be used
+	if [[ "$SYSTEMD" != "true" && "${OPENRC_NETWORK_DHCP:-true}" != "true" ]]; then
+		check_openrc_network_config
 	fi
 }
 
