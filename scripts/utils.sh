@@ -412,6 +412,7 @@ function check_wanted_programs() {
 	if type pacman &>/dev/null; then
 		declare -A pacman_packages
 		pacman_packages=(
+			[gpgv]=gnupg
 			[ntpd]=ntp
 			[zfs]=""
 		)

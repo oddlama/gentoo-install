@@ -77,13 +77,12 @@ function prepare_installation_environment() {
 	einfo "Preparing installation environment"
 
 	local wanted_programs=(
-		gpg
+		gpgv
 		hwclock
 		lsblk
 		ntpd
 		partprobe
 		python3
-		"?rhash"
 		sha512sum
 		sgdisk
 		uuidgen
@@ -823,6 +822,116 @@ function bind_repo_dir() {
 		|| die "Could not bind mount '$GENTOO_INSTALL_REPO_DIR_ORIGINAL' to '$GENTOO_INSTALL_REPO_BIND'"
 }
 
+# Verifies a clearsigned file of gentoo's release engineering team and
+# writes the signed part of it (and nothing else) to the given output file.
+#
+# A valid signature alone only proves that the file was signed by any key in
+# the given keyring. As the keyring is downloaded at install time, the signature
+# must additionally have been made by one of the keys whose fingerprints are
+# pinned in GENTOO_RELEASE_KEY_FINGERPRINTS.
+#
+# $1: keyring to verify against (file containing binary OpenPGP public keys)
+# $2: the clearsigned file
+# $3: output file for the signed content
+function verify_gentoo_release_signature() {
+	local keyring="$1"
+	local signed_file="$2"
+	local output_file="$3"
+
+	rm -f "$output_file" \
+		|| die "Could not remove '$output_file'"
+
+	# gpgv only uses the given keyring and doesn't touch the keyring of the
+	# current user. It reports its results as machine readable status lines.
+	local gpgv_status
+	if ! gpgv_status="$(gpgv --keyring "$keyring" --status-fd 1 --output "$output_file" "$signed_file")"; then
+		# gpgv writes the output file even if verification fails
+		rm -f "$output_file"
+		die "Signature of '$signed_file' invalid!"
+	fi
+
+	# A signature made by an expired or revoked key is still reported
+	# as valid by gpgv, and doesn't change its exit status.
+	if grep -qE '^\[GNUPG:\] (BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG) ' <<< "$gpgv_status"; then
+		rm -f "$output_file"
+		die "Signature of '$signed_file' invalid! It is broken, has expired, or was made by an expired or revoked key."
+	fi
+
+	# Every signature must have been made by one of the pinned keys
+	local found_pinned_signature=false
+	local line
+	local fields
+	local fingerprint
+	local pinned
+	local is_pinned
+	while IFS="" read -r line; do
+		[[ $line == "[GNUPG:] VALIDSIG "* ]] \
+			|| continue
+
+		# The last (10th) argument of VALIDSIG is the fingerprint of the primary key.
+		# This differs from the first argument if the signature was made by a subkey.
+		read -r -a fields <<< "$line"
+		if [[ ${#fields[@]} -ne 12 ]]; then
+			rm -f "$output_file"
+			die "Could not parse gpgv status line: '$line'"
+		fi
+		fingerprint="${fields[11]^^}"
+
+		is_pinned=false
+		for pinned in "${GENTOO_RELEASE_KEY_FINGERPRINTS[@]}"; do
+			pinned="${pinned//[[:space:]]/}"
+			[[ $fingerprint == "${pinned^^}" ]] \
+				&& is_pinned=true
+		done
+
+		if [[ $is_pinned != "true" ]]; then
+			rm -f "$output_file"
+			eerror "'$signed_file' was signed by a key with the fingerprint $fingerprint,"
+			eerror "which is not one of the gentoo release keys trusted by this script:"
+			for pinned in "${GENTOO_RELEASE_KEY_FINGERPRINTS[@]}"; do
+				eerror "  $pinned"
+			done
+			eerror "If gentoo has started to use a new key, compare the fingerprint with"
+			eerror "https://www.gentoo.org/downloads/signatures/ before adding it"
+			eerror "to GENTOO_RELEASE_KEY_FINGERPRINTS in your gentoo.conf."
+			die "Signature of '$signed_file' was not made by a trusted gentoo release key!"
+		fi
+		found_pinned_signature=true
+	done <<< "$gpgv_status"
+
+	if [[ $found_pinned_signature != "true" ]]; then
+		rm -f "$output_file"
+		die "Signature of '$signed_file' invalid!"
+	fi
+}
+
+# Checks whether a digests file lists the given checksum for the given file.
+# Any directories in front of the filenames in the digests file are ignored.
+#
+# $1: the digests file (one "<checksum>  <path>" per line, other lines are ignored)
+# $2: the checksum to look for
+# $3: the name of the file that the checksum must belong to
+function digests_contain_checksum() {
+	local digests_file="$1"
+	local checksum="$2"
+	local filename="$3"
+
+	[[ -n $checksum && -n $filename ]] \
+		|| return 1
+
+	local line_checksum
+	local line_path
+	while read -r line_checksum line_path || [[ -n $line_checksum ]]; do
+		# Strip the marker for binary mode and any leading directories
+		line_path="${line_path#\*}"
+		line_path="${line_path##*/}"
+		[[ ${line_checksum,,} == "${checksum,,}" && $line_path == "$filename" ]] \
+			&& return 0
+	done < "$digests_file"
+
+	return 1
+}
+
 function download_stage3() {
 	cd "$TMP_DIR" \
 		|| die "Could not cd into '$TMP_DIR'"
@@ -857,33 +966,31 @@ function download_stage3() {
 		einfo "$STAGE3_BASENAME_FINAL tarball already downloaded and verified"
 	else
 		einfo "Downloading $STAGE3_BASENAME_FINAL tarball"
-		download "$STAGE3_RELEASES/${CURRENT_STAGE3}" "${CURRENT_STAGE3}"
-		download "$STAGE3_RELEASES/${CURRENT_STAGE3}.DIGESTS" "${CURRENT_STAGE3}.DIGESTS"
+		download "$STAGE3_RELEASES/${CURRENT_STAGE3}" "${CURRENT_STAGE3}" \
+			|| die "Could not download '${CURRENT_STAGE3}'"
+		download "$STAGE3_RELEASES/${CURRENT_STAGE3}.DIGESTS" "${CURRENT_STAGE3}.DIGESTS" \
+			|| die "Could not download '${CURRENT_STAGE3}.DIGESTS'"
 
-		# Import gentoo keys
-		einfo "Importing gentoo gpg key"
+		# Download gentoo keys
+		einfo "Downloading gentoo gpg key"
 		local GENTOO_GPG_KEY="$TMP_DIR/gentoo-keys.gpg"
 		download "https://gentoo.org/.well-known/openpgpkey/hu/wtktzo4gyuhzu8a4z5fdj3fgmr1u6tob?l=releng" "$GENTOO_GPG_KEY" \
 			|| die "Could not retrieve gentoo gpg key"
-		gpg --quiet --import < "$GENTOO_GPG_KEY" \
-			|| die "Could not import gentoo gpg key"
 
-		# Verify DIGESTS signature
+		# Verify DIGESTS signature and extract the signed part of the file.
+		# Only this part may be trusted, anything outside is not covered by the signature.
 		einfo "Verifying tarball signature"
-		gpg --quiet --verify "${CURRENT_STAGE3}.DIGESTS" \
-			|| die "Signature of '${CURRENT_STAGE3}.DIGESTS' invalid!"
+		local DIGESTS_CONTENT="${CURRENT_STAGE3}.DIGESTS.content"
+		verify_gentoo_release_signature "$GENTOO_GPG_KEY" "${CURRENT_STAGE3}.DIGESTS" "$DIGESTS_CONTENT"
 
 		# Check hashes
 		einfo "Verifying tarball integrity"
-		# Replace any absolute paths in the digest file with just the stage3 basename, so it will be found by rhash
-		digest_line=$(grep 'tar.xz$' "${CURRENT_STAGE3}.DIGESTS" | sed -e 's/  .*stage3-/  stage3-/')
-		if type rhash &>/dev/null; then
-			rhash -P --check <(echo "# SHA512"; echo "$digest_line") \
-				|| die "Checksum mismatch!"
-		else
-			sha512sum --check <<< "$digest_line" \
-				|| die "Checksum mismatch!"
-		fi
+		local stage3_sha512
+		stage3_sha512="$(sha512sum "${CURRENT_STAGE3}")" \
+			|| die "Could not calculate sha512 checksum of '${CURRENT_STAGE3}'"
+		stage3_sha512="${stage3_sha512%% *}"
+		digests_contain_checksum "$DIGESTS_CONTENT" "$stage3_sha512" "${CURRENT_STAGE3}" \
+			|| die "Checksum mismatch!"
 
 		# Create verification file in case the script is restarted
 		touch_or_die 0644 "$CURRENT_STAGE3_VERIFIED"

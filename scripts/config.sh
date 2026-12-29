@@ -17,6 +17,19 @@ UUID_STORAGE_DIR="$TMP_DIR/uuids"
 # Backup dir for luks headers
 LUKS_HEADER_BACKUP_DIR="$TMP_DIR/luks-headers"
 
+# Fingerprints of the OpenPGP keys that are allowed to sign the stage3 tarball.
+# These are the release engineering keys as published by gentoo
+# on https://www.gentoo.org/downloads/signatures/. A signature made by any
+# other key is rejected, even if that key is part of the keyring which is
+# downloaded from gentoo.org at install time. Should gentoo ever rotate these
+# keys, the list may be overwritten in gentoo.conf.
+GENTOO_RELEASE_KEY_FINGERPRINTS=(
+	# Gentoo Linux Release Engineering (Automated Weekly Release Key)
+	"13EBBDBEDE7A12775DFDB1BABB572E0E2D182910"
+	# Gentoo Linux Release Engineering (Gentoo Linux Release Signing Key)
+	"D99EAC7379A850BCE47DA5F29E6438C817072058"
+)
+
 # Flag to track usage of raid (needed to check for mdadm existence)
 USED_RAID=false
 # Flag to track usage of luks (needed to check for cryptsetup existence)
