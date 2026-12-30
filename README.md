@@ -67,6 +67,7 @@ with some parts depending on the chosen configuration:
 7. Ensure minimal working system (automatic wired networking, install eix, set root password)
    - (Optional) Install sshd with secure config (no password logins)
    - (Optional) Install additional packages provided in config
+   - (Optional) Create a regular user that may become root via doas
 
 The goal of the installer is just to setup a minimal gentoo system following best-practices.
 Anything beyond that is considered out-of-scope (with the exception of configuring sshd).
@@ -88,6 +89,17 @@ and only allow root to login.
 
 You can provide keys that will be written to root's `.ssh/authorized_keys` file. This will allow
 you to directly continue your setup with your favourite infrastructure management software.
+
+### (Optional) Regular user
+
+If you set `USER_NAME`, the script creates a regular user with a home directory and adds it
+to the groups given in `USER_GROUPS` (by default `users`, `wheel`, `audio` and `video`).
+You will be asked to assign a password for the user right after the root password.
+
+Unless you disable `ENABLE_DOAS`, `app-admin/doas` will be installed together with a minimal
+`/etc/doas.conf` that allows all members of the `wheel` group to execute commands as root
+after entering their own password. Note that the sshd configuration from above
+still only allows root to login.
 
 ### (Optional) Additional packages
 

@@ -40,6 +40,21 @@ function check_config() {
 	[[ $HOSTNAME =~ $hostname_regex ]] \
 		|| die "'$HOSTNAME' is not a valid hostname"
 
+	# Check name and groups of the regular user, if one should be created
+	if [[ -n "${USER_NAME:-}" ]]; then
+		local user_name_regex='^[a-z_][a-z0-9_-]{0,31}$'
+		[[ $USER_NAME =~ $user_name_regex ]] \
+			|| die "'$USER_NAME' is not a valid user name"
+		[[ $USER_NAME != "root" ]] \
+			|| die "USER_NAME must be the name of a regular user, not root"
+
+		local group
+		for group in ${USER_GROUPS[@]+"${USER_GROUPS[@]}"}; do
+			[[ $group =~ $user_name_regex ]] \
+				|| die "'$group' in USER_GROUPS is not a valid group name"
+		done
+	fi
+
 	[[ -v "DISK_ID_ROOT" && -n $DISK_ID_ROOT ]] \
 		|| die "You must assign DISK_ID_ROOT"
 	[[ -v "DISK_ID_EFI" && -n $DISK_ID_EFI ]] || [[ -v "DISK_ID_BIOS" && -n $DISK_ID_BIOS ]] \
